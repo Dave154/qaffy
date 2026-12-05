@@ -161,6 +161,17 @@ export interface Plan {
   created_at: string
 }
 
+export interface AppSetting {
+  id: string
+  key: string
+  semester_start_date: string | null
+  semester_end_date: string | null
+  semester_weeks: number | null
+  cashback_percent: number
+  delivery_fee_amount: number
+  updated_at: string
+}
+
 export interface Subscription {
   id: string
   customer_id: string
@@ -226,6 +237,7 @@ export interface Order {
   notes: string | null
   is_subscription_order: boolean
   billed_extra_amount: number | null
+  delivery_fee_amount: number | null
   picked: boolean
   picked_up_date: string | null
   created_at: string
@@ -494,6 +506,7 @@ export interface Database {
       cloth_category_rates: TableDef<ClothCategoryRate>
       plan_category_rates: TableDef<PlanCategoryRate>
       pickup_locations: TableDef<PickupLocation>
+      app_settings: TableDef<AppSetting>
       plans: TableDef<Plan>
       subscriptions: TableDef<Subscription>
       subscription_category_rate_snapshots: TableDef<SubscriptionCategoryRateSnapshot>

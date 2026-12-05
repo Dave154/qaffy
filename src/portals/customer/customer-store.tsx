@@ -88,6 +88,7 @@ export type CustomerInvoice = {
   originalCount: number | null
   finalCount: number | null
   extraAmount: number
+  deliveryFeeAmount: number | null
   billingBreakdown: { coveredUnits: number; subscriberAmount: number; regularAmount: number } | null
   mismatch: { direction: 'over' | 'under'; detail: string; lines: MismatchLine[] } | null
 }
@@ -103,6 +104,7 @@ export type CustomerOrder = {
   createdAt: string
   pickup: string
   total: number
+  deliveryFeeAmount: number | null
   items: number
   action: string
   pickupOtp: string
@@ -156,6 +158,7 @@ export type CustomerStore = {
   customerName: string
   customerEmail: string
   customerPhone: string
+  deliveryFeeAmount: number | null
   referralCode: string | null
   referrals: CustomerReferral[]
   referralCampaignBenefit: ReferralCampaignBenefit | null
@@ -343,6 +346,7 @@ function mapDatabaseInvoice(
     original_count?: number | null
     final_count?: number | null
     extra_amount?: number | null
+    delivery_fee_amount?: number | null
     mismatch_direction?: 'over' | 'under' | null
     mismatch_detail?: string | null
     mismatch_details?: MismatchLine[]
@@ -370,12 +374,13 @@ function mapDatabaseInvoice(
       {
         label: invoice.final_count !== null && invoice.final_count !== undefined ? 'Final laundry count' : 'Laundry service',
         quantity: invoice.final_count !== null && invoice.final_count !== undefined ? `${invoice.final_count} items` : '1 order',
-        amount: Number(invoice.amount),
+        amount: Math.max(0, Number(invoice.amount) - Number(invoice.delivery_fee_amount ?? 0)),
       },
     ],
     originalCount: invoice.original_count ?? null,
     finalCount: invoice.final_count ?? null,
     extraAmount: Number(invoice.extra_amount ?? 0),
+    deliveryFeeAmount: invoice.delivery_fee_amount == null ? null : Number(invoice.delivery_fee_amount),
     billingBreakdown,
     mismatch: invoice.mismatch_direction
       ? {
@@ -457,6 +462,7 @@ function mapDatabaseOrder(
           ? 'Out for delivery'
           : 'Pickup confirmed',
     total: invoiceAmountsByOrderId?.[order.id] ?? order.billed_extra_amount ?? 0,
+    deliveryFeeAmount: order.delivery_fee_amount == null ? null : Number(order.delivery_fee_amount),
     items: persistedItems.filter((item) => item.order_id === order.id).reduce((total, item) => total + item.quantity, 0),
     action: 'View details',
     pickupOtp: order.pickup_otp ?? '',
@@ -527,6 +533,7 @@ type CustomerStoreProviderProps = {
       original_count?: number | null
       final_count?: number | null
       extra_amount?: number | null
+      delivery_fee_amount?: number | null
       mismatch_direction?: 'over' | 'under' | null
       mismatch_detail?: string | null
       mismatch_details?: MismatchLine[]
@@ -553,6 +560,7 @@ type CustomerStoreProviderProps = {
   persistedOverviewSummary?: CustomerOverviewSummary | null
   persistedPendingTopUp?: boolean | null
   persistedPendingPaymentTotal?: number | null
+  persistedDeliveryFeeAmount?: number | null
   persistedOrdersPagination?: CustomerOrdersPagination | null
   persistedInvoicePagination?: CustomerInvoicePagination | null
   isDataLoading?: boolean
@@ -594,6 +602,7 @@ export function CustomerStoreProvider({
   persistedOverviewSummary = null,
   persistedPendingTopUp = null,
   persistedPendingPaymentTotal = null,
+  persistedDeliveryFeeAmount = null,
   persistedOrdersPagination = null,
   persistedInvoicePagination = null,
   isDataLoading = false,
@@ -709,6 +718,7 @@ export function CustomerStoreProvider({
       customerName: profile?.name ?? 'Customer',
       customerEmail: profile?.email ?? 'Not available',
       customerPhone: profile?.phone ?? '',
+      deliveryFeeAmount: persistedDeliveryFeeAmount,
       referralCode: profile?.referral_code ?? null,
       referrals: persistedReferrals,
       referralCampaignBenefit,
@@ -804,6 +814,7 @@ export function CustomerStoreProvider({
     persistedOverviewSummary,
     persistedPendingTopUp,
     persistedPendingPaymentTotal,
+    persistedDeliveryFeeAmount,
     persistedOrdersPagination,
     unpickedOrderCount,
     persistedInvoicePagination,

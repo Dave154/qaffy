@@ -92,8 +92,9 @@ export default function Invoice() {
       unitPrice: item.unitPrice,
       amount: item.quantity * item.unitPrice,
     })) ?? []
+  const deliveryFeeAmount = invoice.deliveryFeeAmount ?? 0
   const itemizedTotal = invoiceItems.reduce((sum, item) => sum + item.amount, 0)
-  const pricingAdjustment = Math.round((invoice.total - itemizedTotal) * 100) / 100
+  const pricingAdjustment = Math.round((invoice.total - itemizedTotal - deliveryFeeAmount) * 100) / 100
   const paymentBreakdown = [
     { label: 'Invoice total', value: total },
     { label: 'Status', value: invoice.status },
@@ -245,6 +246,12 @@ export default function Invoice() {
                 </tbody>
               )}
             </table>
+            {invoice.deliveryFeeAmount !== null && (
+              <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-4 py-3 text-sm">
+                <span className="font-medium text-slate-600">Delivery fee</span>
+                <strong className="text-slate-900">{deliveryFeeAmount === 0 ? 'Free' : `₦${deliveryFeeAmount.toLocaleString()}`}</strong>
+              </div>
+            )}
             {selectedOrder?.isSubscriptionOrder && invoiceItems.length > 0 && pricingAdjustment !== 0 && (
               <div className="flex items-start justify-between gap-3 border-t border-slate-200 bg-amber-50 px-4 py-3 text-sm">
                 <div>

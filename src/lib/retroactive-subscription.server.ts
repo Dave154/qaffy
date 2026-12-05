@@ -241,6 +241,7 @@ export async function applyRetroactiveSubscriptionOrders(
         order_row.status,
         order_row.created_at,
         order_row.delivery_otp,
+        order_row.delivery_fee_amount,
         invoice.id as invoice_id,
         invoice.amount as invoice_amount
       from orders order_row
@@ -362,7 +363,7 @@ export async function applyRetroactiveSubscriptionOrders(
     const currentUsed = Math.max(0, billing.coveredUnits - historicalUsed)
     historicalUnitsRemaining -= historicalUsed
     currentUnitsRemaining -= currentUsed
-    const amount = Math.round(billing.totalAmount * 100) / 100
+    const amount = Math.round((billing.totalAmount + Number(order.delivery_fee_amount ?? 0)) * 100) / 100
     const paid = amount === 0
     const deliveryOtp = paid && !order.delivery_otp ? await generateFourDigitOtp(tx) : order.delivery_otp
 

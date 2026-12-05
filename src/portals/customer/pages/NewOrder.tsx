@@ -51,6 +51,8 @@ const getOrderLineKey = (item: Pick<OrderLine, 'category' | 'service'>) => `${it
 export default function NewOrder({ onClose, order }: NewOrderProps) {
   const {
     activePlan,
+    deliveryFeeAmount: configuredDeliveryFeeAmount,
+    dataLoadError,
     invoices,
     removeOptimisticOrder,
     pickupLocations,
@@ -273,6 +275,9 @@ export default function NewOrder({ onClose, order }: NewOrderProps) {
     : items
   const mixedServiceGroups = getMixedServiceGroups(displayItems)
   const total = isReadOnly ? order?.total ?? 0 : items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0)
+  const feeQuote = order ? order.deliveryFeeAmount : activePlan ? null : configuredDeliveryFeeAmount
+  const showDeliveryFee = order ? order.deliveryFeeAmount !== null : !activePlan
+  const estimatedTotal = total + (feeQuote ?? 0)
   const itemCount = isReadOnly
     ? displayItems.reduce((sum, item) => sum + item.quantity, 0)
     : items.reduce((sum, item) => sum + item.quantity, 0)
@@ -537,6 +542,7 @@ export default function NewOrder({ onClose, order }: NewOrderProps) {
       setItemsError('One or more selected categories are no longer available. Please refresh the order form.')
       return
     }
+    if (!order && !activePlan && configuredDeliveryFeeAmount === null) return
     setIsSaving(true)
     createFetcher.submit(
       {
@@ -546,6 +552,8 @@ export default function NewOrder({ onClose, order }: NewOrderProps) {
         subscriptionBorrowConsentUnits: String(
           subscriptionBillingPreviews && hasBorrowConsent ? subscriptionBillingPreviews.borrowUnitsNeeded : 0,
         ),
+        expectedDeliveryFeeAmount:
+          !activePlan && configuredDeliveryFeeAmount !== null ? String(configuredDeliveryFeeAmount) : '',
         items: JSON.stringify(
           items.map((item) => ({
             categoryId: item.categoryId,
@@ -949,6 +957,20 @@ export default function NewOrder({ onClose, order }: NewOrderProps) {
                 </p>
               )}
             </div>
+            {showDeliveryFee && (order || !isReadOnly) && (
+              <div className="flex items-center justify-between gap-3 border-t border-brand-border/70 pt-3 text-sm">
+                <p className="text-slate-600">Delivery fee</p>
+                <p className="shrink-0 font-semibold text-brand-strong">
+                  {feeQuote === null
+                    ? dataLoadError
+                      ? 'Unavailable'
+                      : 'Loading…'
+                    : feeQuote === 0
+                      ? 'Free'
+                      : `₦${feeQuote.toLocaleString()}`}
+                </p>
+              </div>
+            )}
             {subscription && !isReadOnly && subscriptionBillingPreview && (
               <div className="space-y-2 border-t border-brand-border/70 pt-3 text-sm">
                 {subscriptionBillingPreview.subscriberAmount > 0 && (
@@ -1014,7 +1036,7 @@ export default function NewOrder({ onClose, order }: NewOrderProps) {
                 </div>
               )}
             {!isReadOnly && !order?.isSubscriptionOrder && (!subscription || Boolean(order)) && (
-              <p className="text-2xl font-bold text-brand-strong">₦{total.toLocaleString()}</p>
+              <p className="text-2xl font-bold text-brand-strong">₦{estimatedTotal.toLocaleString()}</p>
             )}
           </div>
           {isReadOnly && order?.paymentStatus === 'Pending' && order.status !== 'Delivered' && order.total > 0 ? (
@@ -1104,7 +1126,11 @@ export default function NewOrder({ onClose, order }: NewOrderProps) {
           ) : (
             <button
               type="button"
-              disabled={isSaving || catalogState !== 'ready'}
+              disabled={
+                isSaving ||
+                catalogState !== 'ready' ||
+                (!order && !activePlan && configuredDeliveryFeeAmount === null)
+              }
               onClick={handleCreateOrder}
               className="mt-5 w-full rounded-2xl bg-brand-primary px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-primary-hover hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60"
             >

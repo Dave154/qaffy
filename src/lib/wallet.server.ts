@@ -739,6 +739,8 @@ export async function finalizeVendorOrder(
           items: legacyItemCreditUsage,
         }
       }
+      invoiceAmount += Number(order.delivery_fee_amount ?? 0)
+      invoiceAmount = Math.round(invoiceAmount * 100) / 100
       if (allowance?.nextBalanceAfterCredit !== null && allowance?.nextBalanceAfterCredit !== undefined) {
         subscriptionUnitsBorrowed = Math.max(0, subscriptionUnitsApplied - currentBalanceUnits)
         subscriptionBalanceAfterNextCredit = allowance.nextBalanceAfterCredit - subscriptionUnitsApplied

@@ -15,6 +15,7 @@ import {
   Settings,
   ShieldCheck,
   Search,
+  Truck,
   UsersRound,
   X,
 } from 'lucide-react'
@@ -66,6 +67,7 @@ const navItems = [
     icon: Settings,
     children: [
       { to: '/admin/categories', label: 'Categories', icon: Boxes },
+      { to: '/admin/delivery-fee', label: 'Delivery fee', icon: Truck },
       { to: '/admin/pickup-locations', label: 'Pickup locations', icon: MapPin },
       { to: '/admin/admins', label: 'Admins', icon: ShieldCheck },
     ],
@@ -90,6 +92,7 @@ export default function AdminLayout() {
     location.pathname.startsWith('/admin/partners')
       ? 'Partners'
       : location.pathname.startsWith('/admin/categories') ||
+          location.pathname.startsWith('/admin/delivery-fee') ||
           location.pathname.startsWith('/admin/pickup-locations') ||
           location.pathname.startsWith('/admin/admins')
         ? 'Settings'
@@ -110,7 +113,9 @@ export default function AdminLayout() {
                 ? 'Vendors'
                 : targetPath.includes('/categories')
                   ? 'Categories'
-                  : targetPath.includes('/pickup-locations')
+                  : targetPath.includes('/delivery-fee')
+                    ? 'Delivery fee'
+                    : targetPath.includes('/pickup-locations')
                     ? 'Pickup locations'
                     : targetPath.includes('/mismatches')
                       ? 'Mismatches'
@@ -163,7 +168,7 @@ export default function AdminLayout() {
                     type="button"
                     onClick={() => setOpenNav((open) => (open === item.label ? null : item.label))}
                     aria-expanded={openNav === item.label}
-                    className={`group relative flex h-11 w-full items-center rounded-xl text-sm font-medium transition ${isCollapsed ? 'justify-center px-0' : 'gap-3 px-4'} ${(item.label === 'Partners' && targetPath.startsWith('/admin/partners')) || (item.label === 'Settings' && (targetPath.startsWith('/admin/settings') || targetPath.startsWith('/admin/categories') || targetPath.startsWith('/admin/pickup-locations') || targetPath.startsWith('/admin/admins'))) ? 'bg-brand-soft text-brand-primary' : 'text-[#121212] hover:bg-brand-soft hover:text-brand-primary'}`}
+                    className={`group relative flex h-11 w-full items-center rounded-xl text-sm font-medium transition ${isCollapsed ? 'justify-center px-0' : 'gap-3 px-4'} ${(item.label === 'Partners' && targetPath.startsWith('/admin/partners')) || (item.label === 'Settings' && (targetPath.startsWith('/admin/settings') || targetPath.startsWith('/admin/categories') || targetPath.startsWith('/admin/delivery-fee') || targetPath.startsWith('/admin/pickup-locations') || targetPath.startsWith('/admin/admins'))) ? 'bg-brand-soft text-brand-primary' : 'text-[#121212] hover:bg-brand-soft hover:text-brand-primary'}`}
                   >
                     <item.icon size={17} strokeWidth={1.8} aria-hidden="true" />
                     <span className={isCollapsed ? 'sr-only' : ''}>{item.label}</span>
@@ -310,7 +315,7 @@ export default function AdminLayout() {
                         type="button"
                         onClick={() => setOpenNav((open) => (open === item.label ? null : item.label))}
                         aria-expanded={openNav === item.label}
-                        className={`group flex h-11 w-full items-center rounded-xl px-4 text-sm font-medium transition ${openNav === item.label || (item.label === 'Partners' && targetPath.startsWith('/admin/partners')) || (item.label === 'Settings' && (targetPath.startsWith('/admin/settings') || targetPath.startsWith('/admin/categories') || targetPath.startsWith('/admin/pickup-locations') || targetPath.startsWith('/admin/admins'))) ? 'bg-brand-soft text-brand-primary' : 'text-[#121212] hover:bg-brand-soft hover:text-brand-primary'}`}
+                        className={`group flex h-11 w-full items-center rounded-xl px-4 text-sm font-medium transition ${openNav === item.label || (item.label === 'Partners' && targetPath.startsWith('/admin/partners')) || (item.label === 'Settings' && (targetPath.startsWith('/admin/settings') || targetPath.startsWith('/admin/categories') || targetPath.startsWith('/admin/delivery-fee') || targetPath.startsWith('/admin/pickup-locations') || targetPath.startsWith('/admin/admins'))) ? 'bg-brand-soft text-brand-primary' : 'text-[#121212] hover:bg-brand-soft hover:text-brand-primary'}`}
                       >
                         <item.icon size={17} strokeWidth={1.8} aria-hidden="true" className="shrink-0" />
                         <span className="ml-3">{item.label}</span>

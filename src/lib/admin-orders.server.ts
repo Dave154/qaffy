@@ -71,6 +71,7 @@ type AdminOrder = {
   clothes_count_vendor: number | null
   notes: string | null
   is_subscription_order: boolean
+  delivery_fee_amount: number | null
   subscription_id: string | null
   retroactive_subscription_id: string | null
   subscription_coverage?: { wash: boolean; iron: boolean } | null
@@ -249,6 +250,7 @@ function normalizeOrder(row: OrderRow, operations?: OrderOperations): AdminOrder
     created_at: timestamp(row.created_at) ?? '',
     picked_up_date: timestamp(row.picked_up_date),
     delivery_date: timestamp(row.delivery_date),
+    delivery_fee_amount: row.delivery_fee_amount === null ? null : Number(row.delivery_fee_amount),
     items: row.items.map((item) => {
       const subscriptionUnitsSnapshot =
         item.subscription_units_snapshot === null || item.subscription_units_snapshot === undefined
@@ -674,6 +676,7 @@ export async function loadAdminOrders(request: Request, authOverride?: Awaited<R
       o.clothes_count_vendor,
       o.notes,
       o.is_subscription_order,
+      o.delivery_fee_amount,
       o.subscription_id,
       o.retroactive_subscription_id,
       case when customer.id is null then null else json_build_object(
@@ -839,7 +842,7 @@ export async function loadAdminOrders(request: Request, authOverride?: Awaited<R
         o.order_type, o.status,
         o.clothes_count_customer,
         (select coalesce(sum(oi_count.quantity), 0)::int from order_items oi_count where oi_count.order_id = o.id) as item_count,
-        o.clothes_count_vendor, o.notes, o.is_subscription_order, o.subscription_id, o.retroactive_subscription_id,
+        o.clothes_count_vendor, o.notes, o.is_subscription_order, o.delivery_fee_amount, o.subscription_id, o.retroactive_subscription_id,
         json_build_object('id', customer.id, 'name', customer.name, 'qaffy_id', customer.qaffy_id, 'email', customer.email, 'phone', customer.phone) as customer,
         case when location.id is null then null else json_build_object('name', location.name) end as location,
         coalesce((select json_agg(json_build_object(

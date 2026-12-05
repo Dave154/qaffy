@@ -53,6 +53,7 @@ type AdminOrder = {
   clothes_count_vendor: number | null
   notes: string | null
   is_subscription_order: boolean
+  delivery_fee_amount: number | null
   subscription_id: string | null
   retroactive_subscription_id: string | null
   subscription_coverage?: { wash: boolean; iron: boolean } | null
@@ -156,6 +157,7 @@ class OfflinePaymentCalculationError extends Error {}
 type OfflinePaymentOrderRow = {
   invoice_id: string
   amount: number | string
+  delivery_fee_amount: number | string | null
   order_id: string
   customer_id: string
   public_order_number: string
@@ -212,7 +214,7 @@ async function getOfflinePaymentCalculation(
   applySubscriptionAllowance: boolean,
 ): Promise<{ order: OfflinePaymentOrderRow; calculation: OfflinePaymentCalculation } | null> {
   const [order] = await tx<OfflinePaymentOrderRow[]>`
-    select i.id as invoice_id, i.amount, o.id as order_id, o.customer_id,
+    select i.id as invoice_id, i.amount, o.delivery_fee_amount, o.id as order_id, o.customer_id,
       o.public_order_number, o.status::text as order_status, o.is_subscription_order, o.subscription_id
     from orders o
     join invoices i on i.order_id = o.id
@@ -403,7 +405,7 @@ async function getOfflinePaymentCalculation(
       }
     })
     .filter((item) => item.difference !== 0)
-  const amount = roundCurrency(billing.totalAmount)
+  const amount = roundCurrency(billing.totalAmount + Number(order.delivery_fee_amount ?? 0))
   const currentlyAvailable = Math.max(0, allowanceAccruedNow.balance) + backdatedUnits
   const totalAvailable = allowanceForConfirmation
   const futureAvailable = Math.max(0, totalAvailable - currentlyAvailable)
@@ -1877,9 +1879,19 @@ function OrderDetails({
             )}
           </div>
         </section>
-        <section className="mt-5 grid gap-4 rounded-2xl border border-violet-100 bg-violet-50 p-4 sm:grid-cols-4">
+        <section className="mt-5 grid gap-4 rounded-2xl border border-violet-100 bg-violet-50 p-4 sm:grid-cols-5">
           <Detail label="Vendor count" value={order.clothes_count_vendor ?? 'Not confirmed'} />
           <Detail label="Invoice" value={order.invoice ? money(Number(order.invoice.amount)) : 'Not created'} />
+          <Detail
+            label="Delivery fee"
+            value={
+              order.delivery_fee_amount === null
+                ? order.is_subscription_order
+                  ? 'Not charged'
+                  : 'Not recorded'
+                : money(Number(order.delivery_fee_amount))
+            }
+          />
           <Detail label="Payment" value={paymentLabel} />
           <Detail label="Service mode" value={order.is_subscription_order ? 'Subscription' : 'One-time'} />
         </section>
