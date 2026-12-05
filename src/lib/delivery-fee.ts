@@ -8,6 +8,17 @@ export function getDeliveryFeeSnapshot(configuredAmount: number, hasActiveSubscr
   return Math.round(configuredAmount * 100) / 100
 }
 
+export function addDeliveryFeeToInvoiceAmount(
+  invoiceAmount: number,
+  deliveryFeeAmount: number | string | null | undefined,
+) {
+  const fee = deliveryFeeAmount == null ? 0 : Number(deliveryFeeAmount)
+  if (!Number.isFinite(invoiceAmount) || invoiceAmount < 0 || !Number.isFinite(fee) || fee < 0) {
+    throw new Error('The invoice or delivery fee amount is invalid.')
+  }
+  return Math.round((invoiceAmount + fee) * 100) / 100
+}
+
 export function parseDeliveryFeeAmount(value: string) {
   const normalized = value.trim()
   if (!/^\d+(?:\.\d{1,2})?$/.test(normalized)) return null

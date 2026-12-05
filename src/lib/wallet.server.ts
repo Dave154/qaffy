@@ -25,6 +25,7 @@ import { subscriptionPurchaseQuotesMatch } from './subscription-terms'
 import { calculateSubscriptionBilling } from './subscription-billing'
 import { isValidVendorReceivedItems } from './vendor-received-counts'
 import { getSavedSubscriptionTerms, getSubscriptionStartState } from './subscription-terms'
+import { addDeliveryFeeToInvoiceAmount } from './delivery-fee'
 
 class InsufficientBalanceError extends Error {
   constructor() {
@@ -739,8 +740,6 @@ export async function finalizeVendorOrder(
           items: legacyItemCreditUsage,
         }
       }
-      invoiceAmount += Number(order.delivery_fee_amount ?? 0)
-      invoiceAmount = Math.round(invoiceAmount * 100) / 100
       if (allowance?.nextBalanceAfterCredit !== null && allowance?.nextBalanceAfterCredit !== undefined) {
         subscriptionUnitsBorrowed = Math.max(0, subscriptionUnitsApplied - currentBalanceUnits)
         subscriptionBalanceAfterNextCredit = allowance.nextBalanceAfterCredit - subscriptionUnitsApplied
@@ -754,6 +753,7 @@ export async function finalizeVendorOrder(
         where id = ${orderId}
       `
     }
+    invoiceAmount = addDeliveryFeeToInvoiceAmount(invoiceAmount, order.delivery_fee_amount)
 
     await tx`
       update orders

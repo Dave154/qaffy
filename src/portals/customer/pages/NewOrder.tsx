@@ -936,12 +936,12 @@ export default function NewOrder({ onClose, order }: NewOrderProps) {
           <div className="space-y-4">
             <div className={isReadOnly ? 'flex items-center justify-between gap-3' : ''}>
               <p className="text-xs font-semibold capitalize tracking-[0.16em] text-brand-strong">
-                {isReadOnly ? 'Order total' : 'Order estimate'}
+                {isReadOnly && showDeliveryFee && order ? 'Laundry subtotal' : isReadOnly ? 'Order total' : 'Order estimate'}
               </p>
               {isReadOnly && (
                 <p className="text-right text-base font-semibold text-brand-strong">
                   {order?.total
-                    ? `₦${order.total.toLocaleString()}`
+                    ? `₦${(showDeliveryFee && order ? Math.max(0, order.total - (feeQuote ?? 0)) : order.total).toLocaleString()}`
                     : order?.isSubscriptionOrder
                       ? 'Plan order · final billing after review'
                       : 'Final billing after review'}
@@ -969,6 +969,12 @@ export default function NewOrder({ onClose, order }: NewOrderProps) {
                       ? 'Free'
                       : `₦${feeQuote.toLocaleString()}`}
                 </p>
+              </div>
+            )}
+            {isReadOnly && showDeliveryFee && order && order.total > 0 && (
+              <div className="flex items-center justify-between gap-3 border-t border-brand-border/70 pt-3 font-semibold text-brand-strong">
+                <p>Total including delivery</p>
+                <p className="shrink-0">₦{order.total.toLocaleString()}</p>
               </div>
             )}
             {subscription && !isReadOnly && subscriptionBillingPreview && (
