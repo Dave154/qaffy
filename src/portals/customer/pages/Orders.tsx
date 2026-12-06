@@ -47,6 +47,7 @@ export async function action({ request }: Route.ActionArgs) {
         pickupLocationId: String(formData.get('pickupLocationId') ?? ''),
         notes: String(formData.get('notes') ?? ''),
         subscriptionBorrowConsentUnits: Number(formData.get('subscriptionBorrowConsentUnits') ?? 0),
+        expectedDeliveryFeeAmount: String(formData.get('expectedDeliveryFeeAmount') ?? ''),
         items,
       })
       return data({ ok: true, intent, orderId: order.orderId, publicOrderNumber: order.publicOrderNumber }, { headers })

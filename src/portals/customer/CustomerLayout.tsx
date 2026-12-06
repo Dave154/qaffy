@@ -610,7 +610,7 @@ async function loadCustomerLayoutData(request: Request) {
             ? serverSupabase
                 .from('orders')
                 .select(
-                  'id, public_order_number, customer_id, subscription_id, subscription_allowance_subscription_id, order_type, clothes_count_customer, clothes_count_vendor, subscription_units_applied, subscription_units_applied_at, status, pickup_otp, delivery_otp, pickup_location_id, notes, is_subscription_order, billed_extra_amount, picked, picked_up_date, created_at',
+                  'id, public_order_number, customer_id, subscription_id, subscription_allowance_subscription_id, order_type, clothes_count_customer, clothes_count_vendor, subscription_units_applied, subscription_units_applied_at, status, pickup_otp, delivery_otp, pickup_location_id, notes, is_subscription_order, billed_extra_amount, delivery_fee_amount, picked, picked_up_date, created_at',
                 )
                 .eq('customer_id', userData.user.id)
                 .in('id', invoicePageSummary.page_order_ids)
@@ -622,7 +622,7 @@ async function loadCustomerLayoutData(request: Request) {
                     ? serverSupabase
                         .from('orders')
                         .select(
-                          'id, public_order_number, customer_id, subscription_id, subscription_allowance_subscription_id, order_type, clothes_count_customer, clothes_count_vendor, subscription_units_applied, subscription_units_applied_at, status, pickup_otp, delivery_otp, pickup_location_id, notes, is_subscription_order, billed_extra_amount, picked, picked_up_date, created_at',
+                          'id, public_order_number, customer_id, subscription_id, subscription_allowance_subscription_id, order_type, clothes_count_customer, clothes_count_vendor, subscription_units_applied, subscription_units_applied_at, status, pickup_otp, delivery_otp, pickup_location_id, notes, is_subscription_order, billed_extra_amount, delivery_fee_amount, picked, picked_up_date, created_at',
                         )
                         .eq('customer_id', userData.user.id)
                         .in('id', orderIds)
@@ -634,7 +634,7 @@ async function loadCustomerLayoutData(request: Request) {
                   let query = serverSupabase
                     .from('orders')
                     .select(
-                      'id, public_order_number, customer_id, subscription_id, subscription_allowance_subscription_id, order_type, clothes_count_customer, clothes_count_vendor, subscription_units_applied, subscription_units_applied_at, status, pickup_otp, delivery_otp, pickup_location_id, notes, is_subscription_order, billed_extra_amount, picked, picked_up_date, created_at',
+                      'id, public_order_number, customer_id, subscription_id, subscription_allowance_subscription_id, order_type, clothes_count_customer, clothes_count_vendor, subscription_units_applied, subscription_units_applied_at, status, pickup_otp, delivery_otp, pickup_location_id, notes, is_subscription_order, billed_extra_amount, delivery_fee_amount, picked, picked_up_date, created_at',
                     )
                     .eq('customer_id', userData.user.id)
                     .neq('status', 'cancelled')
@@ -854,6 +854,7 @@ async function loadCustomerLayoutData(request: Request) {
         original_count: invoiceOrder?.clothes_count_customer ?? null,
         final_count: invoiceOrder?.clothes_count_vendor ?? null,
         extra_amount: invoiceOrder?.billed_extra_amount ?? 0,
+        delivery_fee_amount: invoiceOrder?.delivery_fee_amount ?? null,
         mismatch_direction: invoiceMismatch?.direction ?? null,
         mismatch_detail: invoiceMismatch?.detail ?? null,
         mismatch_details: invoiceMismatch?.details ?? [],
@@ -915,9 +916,21 @@ async function loadCustomerLayoutData(request: Request) {
           )
         : null
 
+    const [deliveryFeeSetting] = await sql<{ delivery_fee_amount: number | string }[]>`
+      select delivery_fee_amount
+      from app_settings
+      where key = 'delivery_fee'
+      limit 1
+    `
+    const deliveryFeeAmount = Number(deliveryFeeSetting?.delivery_fee_amount)
+    if (!deliveryFeeSetting || !Number.isFinite(deliveryFeeAmount) || deliveryFeeAmount < 0) {
+      throw new Error('The delivery fee setting could not be verified.')
+    }
+
     return {
       user: userData.user,
       profile,
+      deliveryFeeAmount,
       orders: orders ?? [],
       unpaidInvoiceOrderIds: (invoiceRows ?? []).filter((invoice) => invoice.status === 'unpaid').map((invoice) => invoice.order_id),
       invoiceAmountsByOrderId: Object.fromEntries((invoiceRows ?? []).map((invoice) => [invoice.order_id, Number(invoice.amount)])),
@@ -991,6 +1004,7 @@ async function loadCustomerLayoutData(request: Request) {
       {
         user: userData.user,
         profile,
+        deliveryFeeAmount: null,
         orders: [],
         unpaidInvoiceOrderIds: [],
         invoiceAmountsByOrderId: {},
@@ -1044,6 +1058,7 @@ async function loadCustomerLayoutData(request: Request) {
       {
         user: userData.user,
         profile,
+        deliveryFeeAmount: null,
         orders: [],
         unpaidInvoiceOrderIds: [],
         invoiceAmountsByOrderId: {},
@@ -1675,6 +1690,7 @@ export default function CustomerLayout() {
     <CustomerStoreProvider
       key={loaderData?.profile?.id ?? 'customer'}
       profile={loaderData?.profile ?? undefined}
+      persistedDeliveryFeeAmount={customerData?.deliveryFeeAmount ?? null}
       persistedOrders={orderData ? (orderData.orders as Order[]) : undefined}
       persistedUnpaidInvoiceOrderIds={orderData?.unpaidInvoiceOrderIds as string[] | undefined}
       invoiceAmountsByOrderId={orderData?.invoiceAmountsByOrderId as Record<string, number> | undefined}

@@ -25,6 +25,7 @@ import { subscriptionPurchaseQuotesMatch } from './subscription-terms'
 import { calculateSubscriptionBilling } from './subscription-billing'
 import { isValidVendorReceivedItems } from './vendor-received-counts'
 import { getSavedSubscriptionTerms, getSubscriptionStartState } from './subscription-terms'
+import { addDeliveryFeeToInvoiceAmount } from './delivery-fee'
 
 class InsufficientBalanceError extends Error {
   constructor() {
@@ -752,6 +753,7 @@ export async function finalizeVendorOrder(
         where id = ${orderId}
       `
     }
+    invoiceAmount = addDeliveryFeeToInvoiceAmount(invoiceAmount, order.delivery_fee_amount)
 
     await tx`
       update orders

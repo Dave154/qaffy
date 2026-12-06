@@ -51,6 +51,7 @@ export default [
       route('orders', 'portals/admin/pages/Orders.tsx'),
       route('finance', 'portals/admin/pages/Finance.tsx'),
       route('categories', 'portals/admin/pages/Categories.tsx'),
+      route('delivery-fee', 'portals/admin/pages/DeliveryFee.tsx'),
       route('pickup-locations', 'portals/admin/pages/PickupLocations.tsx'),
       route('mismatches', 'portals/admin/pages/Mismatches.tsx'),
       route('plans', 'portals/admin/pages/Plans.tsx'),

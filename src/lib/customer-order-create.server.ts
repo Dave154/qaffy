@@ -1,5 +1,6 @@
 import { sql } from './db.server'
 import { getMixedServiceGroups, hasMinimumMixedServiceInstructions, MIN_MIXED_SERVICE_INSTRUCTION_LENGTH } from './mixed-service-orders'
+import { getDeliveryFeeSnapshot, parseDeliveryFeeAmount } from './delivery-fee'
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 type CustomerOrderService = 'wash' | 'iron' | 'wash_iron'
@@ -15,7 +16,12 @@ function isOrderService(value: unknown): value is CustomerOrderService {
 }
 
 export class CustomerOrderCreateError extends Error {
-  readonly status = 400
+  constructor(
+    message: string,
+    readonly status: 400 | 409 = 400,
+  ) {
+    super(message)
+  }
 }
 
 export async function createCustomerOrder(input: {
@@ -23,6 +29,7 @@ export async function createCustomerOrder(input: {
   pickupLocationId: string
   notes: string
   subscriptionBorrowConsentUnits: number
+  expectedDeliveryFeeAmount: string
   items: unknown
 }) {
   if (!uuidPattern.test(input.pickupLocationId)) {
@@ -92,6 +99,14 @@ export async function createCustomerOrder(input: {
       for share
     `
     if (!location) throw new CustomerOrderCreateError('Choose an active pickup location.')
+
+    const [deliveryFeeSetting] = await tx<{ delivery_fee_amount: number | string }[]>`
+      select delivery_fee_amount
+      from app_settings
+      where key = 'delivery_fee'
+      for share
+    `
+    if (!deliveryFeeSetting) throw new Error('The delivery fee setting is missing.')
 
     const categoryIds = [...new Set(items.map((item) => item.categoryId))]
     const categories = await tx`
@@ -166,11 +181,32 @@ export async function createCustomerOrder(input: {
     }
 
     const [savedOrder] = await tx`
-      select id, public_order_number
+      select id, public_order_number, subscription_id
       from orders
       where id = ${order.id}
     `
 
-    return { orderId: savedOrder.id, publicOrderNumber: savedOrder.public_order_number }
+    const deliveryFeeAmount = getDeliveryFeeSnapshot(
+      Number(deliveryFeeSetting.delivery_fee_amount),
+      savedOrder.subscription_id !== null,
+    )
+    const expectedDeliveryFeeAmount = parseDeliveryFeeAmount(input.expectedDeliveryFeeAmount)
+    if (
+      (deliveryFeeAmount === null && input.expectedDeliveryFeeAmount.trim() !== '') ||
+      (deliveryFeeAmount !== null &&
+        (expectedDeliveryFeeAmount === null ||
+          Math.round(expectedDeliveryFeeAmount * 100) !== Math.round(deliveryFeeAmount * 100)))
+    ) {
+      throw new CustomerOrderCreateError('The delivery fee or subscription status changed. Refresh the order form and try again.', 409)
+    }
+    if (deliveryFeeAmount !== null) {
+      await tx`
+        update orders
+        set delivery_fee_amount = ${deliveryFeeAmount}
+        where id = ${savedOrder.id}
+      `
+    }
+
+    return { orderId: savedOrder.id, publicOrderNumber: savedOrder.public_order_number, deliveryFeeAmount }
   })
 }
