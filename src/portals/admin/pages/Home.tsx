@@ -512,8 +512,8 @@ export async function loader({ request }: Route.LoaderArgs) {
   })
 
   const activityData = afterSettled(plansData, async () => {
-    const latestOrders = await sql<{ id: string; status: string; created_at: Date | string; clothes: string }[]>`
-      select o.id, o.status, o.created_at, coalesce(items.clothes, 0) as clothes
+    const latestOrders = await sql<{ id: string; public_order_number: string; status: string; created_at: Date | string; clothes: string }[]>`
+      select o.id, o.public_order_number, o.status, o.created_at, coalesce(items.clothes, 0) as clothes
       from orders o
       left join lateral (
         select sum(quantity) as clothes from order_items where order_id = o.id
@@ -524,7 +524,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     const activity: Activity[] = latestOrders.map((order, index) => ({
       id: order.id,
       title: index === 0 ? 'New order received' : order.status === 'delivered' ? 'Order delivered' : 'Order updated',
-      detail: `${order.id} - ${Number(order.clothes)} clothes`,
+      detail: `${order.public_order_number} · ${Number(order.clothes)} ${Number(order.clothes) === 1 ? 'item' : 'items'}`,
       time: formatTime(new Date(order.created_at).toISOString()),
       tone: index % 3 === 0 ? 'cyan' : index % 3 === 1 ? 'pink' : 'green',
     }))
@@ -999,8 +999,8 @@ function OverviewCoreDashboard({ core }: { core: OverviewCore }) {
           ))}
         </div>
       </section>
-      <div className="grid gap-5 xl:grid-cols-[1.6fr_1fr]">
-        <section className="rounded-xl border border-[#e8eeee] bg-white p-5 shadow-[0_5px_18px_rgba(21,61,73,0.04)]">
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <section className="min-w-0 rounded-xl border border-[#e8eeee] bg-white p-5 shadow-[0_5px_18px_rgba(21,61,73,0.04)]">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-lg font-bold text-slate-900">
               {chartMetric === 'orders' ? 'Orders' : chartMetric === 'revenue' ? 'Revenue' : 'New customers'}
@@ -1127,7 +1127,7 @@ function OverviewCoreDashboard({ core }: { core: OverviewCore }) {
             </strong>
           </div>
         </section>
-        <section className="flex flex-col rounded-xl border border-[#e8eeee] bg-white p-5 shadow-[0_5px_18px_rgba(21,61,73,0.04)]">
+        <section className="flex min-w-0 flex-col rounded-xl border border-[#e8eeee] bg-white p-5 shadow-[0_5px_18px_rgba(21,61,73,0.04)]">
           <div className="flex items-start justify-between">
             <h3 className="text-lg font-bold text-slate-900">Revenue</h3>
             <CircleDollarSign size={19} className="text-[#64c4ae]" />
@@ -1142,11 +1142,11 @@ function OverviewCoreDashboard({ core }: { core: OverviewCore }) {
               <span>{money(chartPoints.length > 0 ? Math.round(revenueMax / 2) : 0)}</span>
               <span>{money(0)}</span>
             </div>
-            <div className="relative flex h-52 items-end gap-2 border-b border-[#b9ded8]">
-              {chartPoints.map((point) => (
+            <div className={`relative flex h-52 items-end ${chartPoints.length > 12 ? 'gap-px' : 'gap-2'} border-b border-[#b9ded8]`}>
+              {chartPoints.map((point, index) => (
                 <div
                   key={`${point.date}-${point.label}`}
-                  className="group relative flex h-52 flex-1 flex-col items-center justify-end gap-2"
+                  className="group relative flex h-52 min-w-0 flex-1 flex-col items-center justify-end gap-2"
                 >
                   <span className="pointer-events-none absolute bottom-12 z-10 hidden whitespace-nowrap rounded-md bg-slate-900 px-2 py-1 text-[10px] font-medium text-white shadow-lg group-hover:block group-focus-within:block">
                     {point.label}: {money(point.revenue)}
@@ -1156,14 +1156,14 @@ function OverviewCoreDashboard({ core }: { core: OverviewCore }) {
                       tabIndex={0}
                       role="img"
                       aria-label={`${point.label}: ${money(point.revenue)}`}
-                      className="w-full shrink-0 rounded-md bg-[#64c4ae]"
+                      className="w-full shrink-0 rounded-md bg-[#3fae98]"
                       style={{
-                        height: `${(point.revenue / revenueMax) * 100}%`,
+                        height: point.revenue > 0 ? `${Math.max((point.revenue / revenueMax) * 100, 2)}%` : '0%',
                       }}
                     />
                   </div>
                   <span
-                    className={`text-[10px] text-slate-400 ${chartPoints.length > 12 && chartPoints.indexOf(point) % 3 !== 0 && chartPoints.indexOf(point) !== chartPoints.length - 1 ? 'invisible' : ''}`}
+                    className={`text-[10px] text-slate-400 ${chartPoints.length > 12 && index % Math.ceil(chartPoints.length / 4) !== 0 && index !== chartPoints.length - 1 ? 'hidden' : ''} ${chartPoints.length > 12 && index === chartPoints.length - 1 ? '-translate-x-2' : ''}`}
                   >
                     {point.label}
                   </span>
