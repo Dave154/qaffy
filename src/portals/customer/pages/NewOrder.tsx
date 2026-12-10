@@ -977,6 +977,12 @@ export default function NewOrder({ onClose, order }: NewOrderProps) {
                 <p className="shrink-0">₦{order.total.toLocaleString()}</p>
               </div>
             )}
+            {!isReadOnly && !order?.isSubscriptionOrder && (!subscription || Boolean(order)) && (
+              <div className="flex items-center justify-between gap-3 border-t border-brand-border/70 pt-3 font-semibold text-brand-strong">
+                <p>Total</p>
+                <p className="shrink-0 text-lg">₦{estimatedTotal.toLocaleString()}</p>
+              </div>
+            )}
             {subscription && !isReadOnly && subscriptionBillingPreview && (
               <div className="space-y-2 border-t border-brand-border/70 pt-3 text-sm">
                 {subscriptionBillingPreview.subscriberAmount > 0 && (
@@ -1041,9 +1047,6 @@ export default function NewOrder({ onClose, order }: NewOrderProps) {
                   )}
                 </div>
               )}
-            {!isReadOnly && !order?.isSubscriptionOrder && (!subscription || Boolean(order)) && (
-              <p className="text-2xl font-bold text-brand-strong">₦{estimatedTotal.toLocaleString()}</p>
-            )}
           </div>
           {isReadOnly && order?.paymentStatus === 'Pending' && order.status !== 'Delivered' && order.total > 0 ? (
             <div className="mt-5 border-t border-brand-border/70 pt-4">
