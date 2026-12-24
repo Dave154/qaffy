@@ -219,6 +219,7 @@ If the wallet balance is insufficient after vendor confirmation:
 
 ### Admin available subscription credits
 
+- Customers can also preview and apply currently available credits themselves from an eligible unpaid order’s details. The server verifies ownership and recalculates the preview at confirmation; if the available credit count or resulting invoice changes, the customer must review the new preview.
 - Admin Order Details offers **Apply available subscription credits** for an unpaid, vendor-confirmed subscription order with a saved link to its active subscription.
 - The action applies only currently available credits; it does not borrow future credits, record offline money, or apply backdated units. The order’s saved plan coverage and item price/weight snapshots remain authoritative.
 - The action is one-time per order because the existing usage record has one application timestamp. If credits cover only part of the invoice, the remaining balance stays unpaid; a later credit accrual does not enable a second adjustment on that order.

@@ -20,6 +20,10 @@ import { createCustomerOrder, CustomerOrderCreateError } from '../../../lib/cust
 import { CustomerOrderEditError, updateCustomerOrder } from '../../../lib/customer-order-edit.server'
 import { chargeSubscriptionInvoice, debitOneOffInvoice, InsufficientBalanceError } from '../../../lib/wallet.server'
 import { sendCustomerNotification, walletInvoicePaidNotification } from '../../../lib/notifications.server'
+import {
+  applyAvailableSubscriptionCreditsToOrder,
+  SubscriptionCreditAdjustmentError,
+} from '../../../lib/subscription-credit-adjustment.server'
 import { toast } from '../../../lib/toast'
 import { CustomerInlineSkeleton, CustomerOrderListSkeleton } from '../../../components/customer/CustomerDataSkeleton'
 
@@ -112,6 +116,91 @@ export async function action({ request }: Route.ActionArgs) {
     } catch (error) {
       console.error('[orders] Customer cancellation failed', error)
       return data({ ok: false, intent, orderId, message: 'The order could not be cancelled. Please try again.' }, { status: 500, headers })
+    }
+  }
+
+  if (intent === 'preview-subscription-credits' || intent === 'apply-subscription-credits') {
+    const orderId = String(formData.get('orderId') ?? '')
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(orderId)) {
+      return data({ ok: false, intent, orderId, message: 'Invalid order.' }, { status: 400, headers })
+    }
+
+    try {
+      const expectedCredits = Number(formData.get('expectedCredits'))
+      const expectedAmountAfter = Number(formData.get('expectedAmountAfter'))
+      if (
+        intent === 'apply-subscription-credits' &&
+        (!Number.isSafeInteger(expectedCredits) ||
+          expectedCredits <= 0 ||
+          !Number.isFinite(expectedAmountAfter) ||
+          expectedAmountAfter < 0)
+      ) {
+        return data({ ok: false, intent, orderId, message: 'Please review the credit preview before confirming.' }, { status: 400, headers })
+      }
+      const result = await sql.begin((tx) =>
+        applyAvailableSubscriptionCreditsToOrder(tx, {
+          orderId,
+          actor: { type: 'customer', customerId: userData.user.id },
+          previewOnly: intent === 'preview-subscription-credits',
+          ...(intent === 'apply-subscription-credits'
+            ? { expectedPreview: { credits: expectedCredits, amountAfter: expectedAmountAfter } }
+            : {}),
+        }),
+      )
+      if (intent === 'preview-subscription-credits') {
+        return data(
+          {
+            ok: true,
+            intent,
+            orderId,
+            creditsToApply: result.newlyAppliedUnits,
+            amountBefore: result.amountBefore,
+            amountAfter: result.amount,
+          },
+          { headers },
+        )
+      }
+
+      await sendCustomerNotification({
+        eventKey: `invoice:${result.invoiceId}:customer-subscription-credits`,
+        customerId: userData.user.id,
+        notificationType: result.paid ? 'payment_confirmed' : 'subscription_units_applied',
+        orderId: result.orderId,
+        subscriptionId: result.subscriptionId,
+        payload: {
+          title: result.paid ? 'Invoice covered by subscription credits' : 'Subscription credits applied',
+          body: result.paid
+            ? `Your available subscription credits covered the amount due for order ${result.publicOrderNumber}.`
+            : `${result.newlyAppliedUnits} subscription credits were applied to order ${result.publicOrderNumber}. ₦${result.amount.toLocaleString()} remains due.`,
+          details: [
+            `Order: ${result.publicOrderNumber}`,
+            `Subscription credits applied: ${result.newlyAppliedUnits}`,
+            result.paid ? 'The invoice is paid.' : `Amount still due: ₦${result.amount.toLocaleString()}`,
+          ],
+          url: `/orders?order=${encodeURIComponent(result.publicOrderNumber)}`,
+          tag: `order:${result.orderId}:subscription-credits`,
+        },
+      })
+      return data(
+        {
+          ok: true,
+          intent,
+          orderId,
+          paid: result.paid,
+          amount: result.amount,
+          creditsApplied: result.newlyAppliedUnits,
+        },
+        { headers },
+      )
+    } catch (error) {
+      if (error instanceof SubscriptionCreditAdjustmentError) {
+        return data({ ok: false, intent, orderId, message: error.message }, { status: 409, headers })
+      }
+      console.error('[orders] Customer subscription credit application failed', error)
+      return data(
+        { ok: false, intent, orderId, message: 'Subscription credits could not be applied. Please try again.' },
+        { status: 500, headers },
+      )
     }
   }
 

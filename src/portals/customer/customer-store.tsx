@@ -116,6 +116,10 @@ export type CustomerOrder = {
   service: string
   paymentStatus: 'Paid' | 'Pending'
   isSubscriptionOrder: boolean
+  subscriptionId: string | null
+  subscriptionUnitsApplied: number | null
+  retroactiveSubscriptionId: string | null
+  vendorConfirmed: boolean
   pickupLocation: string
   pickupLocationId?: string | null
   lines?: OrderLine[]
@@ -168,6 +172,7 @@ export type CustomerStore = {
   balance: number
   debt: number
   subscription: { name: string; billingPeriod: 'monthly' | 'semester' } | null
+  activeSubscriptionId: string | null
   subscriptionStartDate: string | null
   subscriptionEndDate: string | null
   scheduledSubscription: {
@@ -473,6 +478,10 @@ function mapDatabaseOrder(
     service: serviceMap[order.order_type],
     paymentStatus,
     isSubscriptionOrder: order.is_subscription_order,
+    subscriptionId: order.subscription_id,
+    subscriptionUnitsApplied: order.subscription_units_applied,
+    retroactiveSubscriptionId: order.retroactive_subscription_id,
+    vendorConfirmed: order.clothes_count_vendor !== null,
     pickupLocation:
       pickupLocations.find((location) => location.id === order.pickup_location_id)?.name ??
       (order.pickup_location_id ? 'Pickup location pending' : 'Pickup location pending'),
@@ -728,6 +737,7 @@ export function CustomerStoreProvider({
       balance: oneOffBalance + promotionalBalance,
       debt: Math.max(0, -subscriptionBalance),
       subscription,
+      activeSubscriptionId: persistedSubscription?.subscription.id ?? null,
       subscriptionStartDate: persistedSubscription?.subscription.start_date ?? null,
       subscriptionEndDate: persistedSubscription?.subscription.end_date ?? null,
       scheduledSubscription: persistedScheduledSubscription

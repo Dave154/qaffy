@@ -59,7 +59,12 @@ function roundCurrency(value: number) {
 
 export async function applyAvailableSubscriptionCreditsToOrder(
   tx: TransactionSql,
-  input: { orderId: string; adminProfileId: string },
+  input: {
+    orderId: string
+    actor: { type: 'admin'; profileId: string } | { type: 'customer'; customerId: string }
+    previewOnly?: boolean
+    expectedPreview?: { credits: number; amountAfter: number }
+  },
 ) {
   const [order] = await tx<CreditAdjustmentOrder[]>`
     select
@@ -85,6 +90,10 @@ export async function applyAvailableSubscriptionCreditsToOrder(
       and order_row.clothes_count_vendor is not null
       and order_row.is_subscription_order = true
       and order_row.subscription_id is not null
+      and (
+        ${input.actor.type === 'admin'}
+        or order_row.customer_id = ${input.actor.type === 'customer' ? input.actor.customerId : null}::uuid
+      )
       and not exists (
         select 1
         from order_items incomplete
@@ -270,6 +279,13 @@ export async function applyAvailableSubscriptionCreditsToOrder(
     deliveryFeeAmount: Number(order.delivery_fee_amount ?? 0),
   })
   const { billing, availableUnits, newlyAppliedUnits: additionalUnits, amount, paid } = application
+  if (
+    input.expectedPreview &&
+    (input.expectedPreview.credits !== additionalUnits ||
+      Math.round(input.expectedPreview.amountAfter * 100) !== Math.round(amount * 100))
+  ) {
+    throw new SubscriptionCreditAdjustmentError('Your invoice or available credits changed. Review the updated preview and try again.')
+  }
   if (additionalUnits <= 0) {
     throw new SubscriptionCreditAdjustmentError(
       availableUnits > 0
@@ -283,7 +299,8 @@ export async function applyAvailableSubscriptionCreditsToOrder(
     coverage,
     availableUnits,
   )
-  const deliveryOtp = paid && !order.delivery_otp ? await generateFourDigitOtp(tx) : order.delivery_otp
+  const deliveryOtp =
+    !input.previewOnly && paid && !order.delivery_otp ? await generateFourDigitOtp(tx) : order.delivery_otp
   const mismatchItems = items
     .map((item, index) => ({
       itemId: item.id,
@@ -307,56 +324,61 @@ export async function applyAvailableSubscriptionCreditsToOrder(
   }
   const billedExtraAmount = Math.max(0, roundCurrency(billing.totalAmount - originalBilling.totalAmount))
 
-  const [updatedOrder] = await tx`
-    update orders
-    set subscription_units_applied = ${billing.coveredUnits},
-        subscription_units_applied_at = now(),
-        subscription_allowance_subscription_id = ${subscription.id},
-        billed_extra_amount = ${billedExtraAmount},
-        status = case when ${paid} and status <> 'out_for_delivery' then 'paid' else status end,
-        delivery_otp = case when ${paid} then ${deliveryOtp} else delivery_otp end
-    where id = ${order.id}::uuid
-      and subscription_units_applied is not distinct from ${order.subscription_units_applied}
-    returning id
-  `
-  if (!updatedOrder) throw new SubscriptionCreditAdjustmentError('This order changed while credits were being applied. Refresh and try again.')
+  if (!input.previewOnly) {
+    const [updatedOrder] = await tx`
+      update orders
+      set subscription_units_applied = ${billing.coveredUnits},
+          subscription_units_applied_at = now(),
+          subscription_allowance_subscription_id = ${subscription.id},
+          billed_extra_amount = ${billedExtraAmount},
+          status = case when ${paid} and status <> 'out_for_delivery' then 'paid' else status end,
+          delivery_otp = case when ${paid} then ${deliveryOtp} else delivery_otp end
+      where id = ${order.id}::uuid
+        and subscription_units_applied is not distinct from ${order.subscription_units_applied}
+      returning id
+    `
+    if (!updatedOrder) throw new SubscriptionCreditAdjustmentError('This order changed while credits were being applied. Refresh and try again.')
 
-  const [updatedInvoice] = await tx`
-    update invoices
-    set amount = ${amount},
-        status = case when ${paid} then 'paid'::public.invoice_status else 'unpaid'::public.invoice_status end,
-        payment_method = case when ${paid} then 'subscription_units' else null end,
-        paid_at = case when ${paid} then now() else null end,
-        billing_breakdown = ${tx.json(billingBreakdown)}::jsonb
-    where id = ${order.invoice_id}::uuid
-      and status = 'unpaid'
-    returning id
-  `
-  if (!updatedInvoice) throw new SubscriptionCreditAdjustmentError('The invoice changed while credits were being applied. Refresh and try again.')
+    const [updatedInvoice] = await tx`
+      update invoices
+      set amount = ${amount},
+          status = case when ${paid} then 'paid'::public.invoice_status else 'unpaid'::public.invoice_status end,
+          payment_method = case when ${paid} then 'subscription_units' else null end,
+          paid_at = case when ${paid} then now() else null end,
+          billing_breakdown = ${tx.json(billingBreakdown)}::jsonb
+      where id = ${order.invoice_id}::uuid
+        and status = 'unpaid'
+      returning id
+    `
+    if (!updatedInvoice) throw new SubscriptionCreditAdjustmentError('The invoice changed while credits were being applied. Refresh and try again.')
 
-  await tx`
-    update mismatches
-    set details = ${tx.json(mismatchItems)}::jsonb
-    where order_id = ${order.id}::uuid
-  `
-  await tx`
-    insert into admin_audit_events (admin_profile_id, action, entity_type, entity_id, metadata)
-    values (
-      ${input.adminProfileId}::uuid,
-      'admin_subscription_credits_applied',
-      'order',
-      ${order.id}::uuid,
-      ${tx.json({
-        subscriptionId: subscription.id,
-        invoiceId: order.invoice_id,
-        amountBefore: Number(order.invoice_amount),
-        amountAfter: amount,
-        previouslyAppliedUnits: 0,
-        totalAppliedUnits: billing.coveredUnits,
-        newlyAppliedUnits: additionalUnits,
-      })}
-    )
-  `
+    await tx`
+      update mismatches
+      set details = ${tx.json(mismatchItems)}::jsonb
+      where order_id = ${order.id}::uuid
+    `
+
+    if (input.actor.type === 'admin') {
+      await tx`
+        insert into admin_audit_events (admin_profile_id, action, entity_type, entity_id, metadata)
+        values (
+          ${input.actor.profileId}::uuid,
+          'admin_subscription_credits_applied',
+          'order',
+          ${order.id}::uuid,
+          ${tx.json({
+            subscriptionId: subscription.id,
+            invoiceId: order.invoice_id,
+            amountBefore: Number(order.invoice_amount),
+            amountAfter: amount,
+            previouslyAppliedUnits: 0,
+            totalAppliedUnits: billing.coveredUnits,
+            newlyAppliedUnits: additionalUnits,
+          })}
+        )
+      `
+    }
+  }
 
   return {
     orderId: order.id,
@@ -365,6 +387,7 @@ export async function applyAvailableSubscriptionCreditsToOrder(
     invoiceId: order.invoice_id,
     subscriptionId: subscription.id,
     amount,
+    amountBefore: Number(order.invoice_amount),
     paid,
     newlyAppliedUnits: additionalUnits,
     totalAppliedUnits: billing.coveredUnits,

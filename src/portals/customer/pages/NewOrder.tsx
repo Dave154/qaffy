@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useFetcher } from 'react-router'
-import { ChevronDown, Minus, Plus, Trash2 } from 'lucide-react'
+import { Link, useFetcher, useRevalidator } from 'react-router'
+import { ChevronDown, LoaderCircle, Minus, Plus, Trash2 } from 'lucide-react'
 import type { CustomerOrder, OrderLine, PickupLocationOption } from '../customer-store'
 import { useCustomerStore } from '../customer-store-hook'
 import { supabase } from '../../../lib/supabase.client'
@@ -39,6 +39,18 @@ function getDefaultService(plan: { covers_wash: boolean; covers_iron: boolean } 
 }
 
 type NewOrderProps = { onClose: () => void; order?: CustomerOrder }
+type SubscriptionCreditActionData = {
+  ok: boolean
+  intent?: string
+  orderId?: string
+  creditsToApply?: number
+  amountBefore?: number
+  amountAfter?: number
+  paid?: boolean
+  amount?: number
+  creditsApplied?: number
+  message?: string
+}
 
 const parsePositiveQuantity = (value: string) => {
   if (!/^\d+$/.test(value)) return null
@@ -51,6 +63,7 @@ const getOrderLineKey = (item: Pick<OrderLine, 'category' | 'service'>) => `${it
 export default function NewOrder({ onClose, order }: NewOrderProps) {
   const {
     activePlan,
+    activeSubscriptionId,
     deliveryFeeAmount: configuredDeliveryFeeAmount,
     dataLoadError,
     invoices,
@@ -91,11 +104,16 @@ export default function NewOrder({ onClose, order }: NewOrderProps) {
   const [notesError, setNotesError] = useState('')
   const [pickupLocationError, setPickupLocationError] = useState('')
   const [isSaving, setIsSaving] = useState(false)
+  const [dismissedSubscriptionCreditPreview, setDismissedSubscriptionCreditPreview] =
+    useState<SubscriptionCreditActionData | null>(null)
+  const { revalidate } = useRevalidator()
   const createFetcher = useFetcher<{ ok: boolean; intent?: string; orderId?: string; message?: string }>()
   const handledCreateResponse = useRef<typeof createFetcher.data>(null)
   const editFetcher = useFetcher<{ ok: boolean; intent?: string; orderId?: string; message?: string }>()
   const handledEditResponse = useRef<typeof editFetcher.data>(null)
   const invoicePaymentFetcher = useFetcher<{ ok: boolean; message?: string }>()
+  const subscriptionCreditsFetcher = useFetcher<SubscriptionCreditActionData>()
+  const handledSubscriptionCreditsResponse = useRef<SubscriptionCreditActionData | null>(null)
   const cancelFetcher = useFetcher<{ ok: boolean; orderId?: string; message?: string }>()
   const handledCancelResponse = useRef<typeof cancelFetcher.data>(null)
   const isReadOnly = Boolean(order && !isEditing)
@@ -105,6 +123,68 @@ export default function NewOrder({ onClose, order }: NewOrderProps) {
   const payableInvoice = order
     ? invoices.find((invoice) => invoice.orderId === order.id && invoice.status === 'Awaiting payment')
     : undefined
+  const canApplySubscriptionCredits = Boolean(
+    order &&
+      payableInvoice &&
+      order.isSubscriptionOrder &&
+      order.subscriptionId &&
+      order.subscriptionId === activeSubscriptionId &&
+      order.vendorConfirmed &&
+      order.paymentStatus === 'Pending' &&
+      (order.subscriptionUnitsApplied ?? 0) === 0 &&
+      !order.retroactiveSubscriptionId &&
+      order.status !== 'Delivered' &&
+      (subscriptionAvailableUnits ?? 0) > 0,
+  )
+  const subscriptionCreditResponse =
+    subscriptionCreditsFetcher.data?.orderId === order?.id ? subscriptionCreditsFetcher.data : null
+  const subscriptionCreditPreview =
+    subscriptionCreditResponse?.intent === 'preview-subscription-credits' &&
+    subscriptionCreditResponse.ok &&
+    subscriptionCreditResponse !== dismissedSubscriptionCreditPreview &&
+    typeof subscriptionCreditResponse.creditsToApply === 'number' &&
+    typeof subscriptionCreditResponse.amountBefore === 'number' &&
+    typeof subscriptionCreditResponse.amountAfter === 'number'
+      ? {
+          orderId: subscriptionCreditResponse.orderId ?? '',
+          credits: subscriptionCreditResponse.creditsToApply,
+          amountBefore: subscriptionCreditResponse.amountBefore,
+          amountAfter: subscriptionCreditResponse.amountAfter,
+        }
+      : null
+  const subscriptionCreditError =
+    subscriptionCreditsFetcher.state === 'idle' &&
+    subscriptionCreditResponse &&
+    !subscriptionCreditResponse.ok &&
+    (subscriptionCreditResponse.intent === 'preview-subscription-credits' ||
+      subscriptionCreditResponse.intent === 'apply-subscription-credits')
+      ? subscriptionCreditResponse.message ?? 'Subscription credits could not be applied.'
+      : ''
+
+  useEffect(() => {
+    const result = subscriptionCreditsFetcher.data
+    if (
+      subscriptionCreditsFetcher.state !== 'idle' ||
+      !result ||
+      handledSubscriptionCreditsResponse.current === result
+    ) {
+      return
+    }
+    if (result.orderId && result.orderId !== order?.id) return
+    handledSubscriptionCreditsResponse.current = result
+    if (result.intent !== 'apply-subscription-credits') return
+    if (!result.ok) {
+      return
+    }
+    const creditsApplied = result.creditsApplied ?? 0
+    toast.success(
+      result.paid
+        ? `${creditsApplied} subscription credits applied. Invoice paid.`
+        : `${creditsApplied} subscription credits applied. ₦${(result.amount ?? 0).toLocaleString()} remains due.`,
+    )
+    revalidate()
+  }, [subscriptionCreditsFetcher.data, subscriptionCreditsFetcher.state, revalidate, order?.id])
+
   useEffect(() => {
     if (isReadOnly) return
     let cancelled = false
@@ -1056,7 +1136,12 @@ export default function NewOrder({ onClose, order }: NewOrderProps) {
                   <input type="hidden" name="invoiceId" value={payableInvoice.id} />
                   <button
                     type="submit"
-                    disabled={invoicePaymentFetcher.state !== 'idle' || invoicePaymentFetcher.data?.ok === true}
+                    disabled={
+                      invoicePaymentFetcher.state !== 'idle' ||
+                      invoicePaymentFetcher.data?.ok === true ||
+                      subscriptionCreditsFetcher.state !== 'idle' ||
+                      subscriptionCreditPreview?.orderId === order.id
+                    }
                     className="mt-3 inline-flex w-full items-center justify-center rounded-2xl bg-brand-primary px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-primary-hover disabled:cursor-wait disabled:opacity-70"
                   >
                     {invoicePaymentFetcher.state !== 'idle'
@@ -1082,6 +1167,75 @@ export default function NewOrder({ onClose, order }: NewOrderProps) {
                 </invoicePaymentFetcher.Form>
               ) : (
                 <p className="mt-3 text-sm text-amber-700">Invoice payment details are loading. Please try again in a moment.</p>
+              )}
+              {canApplySubscriptionCredits && order && (
+                <div className="mt-4 border-t border-brand-border/70 pt-4">
+                  {subscriptionCreditPreview?.orderId === order.id ? (
+                    <div className="rounded-2xl border border-brand-border bg-white p-4">
+                      <p className="text-sm font-semibold text-slate-900">
+                        Apply {subscriptionCreditPreview.credits} available credits?
+                      </p>
+                      <p className="mt-2 text-sm text-slate-600">
+                        Invoice: ₦{subscriptionCreditPreview.amountBefore.toLocaleString()} → ₦
+                        {subscriptionCreditPreview.amountAfter.toLocaleString()}
+                      </p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        This is a one-time application. Any remaining balance is still due.
+                      </p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={subscriptionCreditsFetcher.state !== 'idle'}
+                          onClick={() =>
+                            subscriptionCreditsFetcher.submit(
+                              {
+                                intent: 'apply-subscription-credits',
+                                orderId: order.id,
+                                expectedCredits: String(subscriptionCreditPreview.credits),
+                                expectedAmountAfter: String(subscriptionCreditPreview.amountAfter),
+                              },
+                              { method: 'post', action: '/orders' },
+                            )
+                          }
+                          className="inline-flex items-center gap-2 rounded-xl bg-brand-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-primary-hover disabled:cursor-wait disabled:opacity-70"
+                        >
+                          {subscriptionCreditsFetcher.state !== 'idle' && <LoaderCircle size={15} className="animate-spin" />}
+                          {subscriptionCreditsFetcher.state !== 'idle' ? 'Applying…' : 'Confirm and apply'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={subscriptionCreditsFetcher.state !== 'idle'}
+                          onClick={() => {
+                            setDismissedSubscriptionCreditPreview(subscriptionCreditsFetcher.data ?? null)
+                          }}
+                          className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={subscriptionCreditsFetcher.state !== 'idle' || invoicePaymentFetcher.state !== 'idle'}
+                      onClick={() => {
+                        subscriptionCreditsFetcher.submit(
+                          { intent: 'preview-subscription-credits', orderId: order.id },
+                          { method: 'post', action: '/orders' },
+                        )
+                      }}
+                      className="inline-flex items-center gap-2 rounded-xl border border-brand-primary px-4 py-2.5 text-sm font-semibold text-brand-primary hover:bg-white disabled:cursor-wait disabled:opacity-70"
+                    >
+                      {subscriptionCreditsFetcher.state !== 'idle' && <LoaderCircle size={15} className="animate-spin" />}
+                      {subscriptionCreditsFetcher.state !== 'idle' ? 'Checking credits…' : 'Use subscription credits'}
+                    </button>
+                  )}
+                  {subscriptionCreditError && (
+                    <p className="mt-2 text-sm font-medium text-rose-700" role="alert">
+                      {subscriptionCreditError}
+                    </p>
+                  )}
+                </div>
               )}
             </div>
           ) : isReadOnly ? (

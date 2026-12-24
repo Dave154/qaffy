@@ -562,7 +562,10 @@ export async function action({ request }: Route.ActionArgs) {
 
     if (intent === 'apply-available-subscription-credits') {
       const result = await sql.begin((tx) =>
-        applyAvailableSubscriptionCreditsToOrder(tx, { orderId, adminProfileId: auth.profile.id }),
+        applyAvailableSubscriptionCreditsToOrder(tx, {
+          orderId,
+          actor: { type: 'admin', profileId: auth.profile.id },
+        }),
       )
       scheduleAdminOrderNotification(
         sendCustomerNotification({
