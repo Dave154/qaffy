@@ -217,6 +217,15 @@ If the wallet balance is insufficient after vendor confirmation:
 - Eligible orders must already have vendor-confirmed item quantities. Orders still awaiting vendor confirmation are not selectable; their eventual invoice follows the normal order-finalization path.
 - Apply `supabase/migrations/20261119100000_admin_retroactive_subscription_orders.sql` before using this flow, after confirming the intended Supabase environment. The migration is not applied remotely by the implementation.
 
+### Admin available subscription credits
+
+- Customers can also preview and apply currently available credits themselves from an eligible unpaid order’s details. The server verifies ownership and recalculates the preview at confirmation; if the available credit count or resulting invoice changes, the customer must review the new preview.
+- Admin Order Details offers **Apply available subscription credits** for an unpaid, vendor-confirmed subscription order with a saved link to its active subscription.
+- The action applies only currently available credits; it does not borrow future credits, record offline money, or apply backdated units. The order’s saved plan coverage and item price/weight snapshots remain authoritative.
+- The action is one-time per order because the existing usage record has one application timestamp. If credits cover only part of the invoice, the remaining balance stays unpaid; a later credit accrual does not enable a second adjustment on that order.
+- A zero-balance invoice is paid as `subscription_units` and follows the normal paid-order/Delivery OTP behavior. Every successful adjustment is audited and the customer is notified.
+- Apply `supabase/migrations/20261119100000_admin_retroactive_subscription_orders.sql` before using this action, after confirming the intended Supabase environment.
+
 ## Operational rules for admins
 
 Admin is not a billing gatekeeper for quantity mismatches. Their role is to:

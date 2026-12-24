@@ -28,6 +28,10 @@ import { sendCustomerNotification } from '../../../lib/notifications.server'
 import { issueReferralRewards, sendReferralRewardNotifications } from '../../../lib/wallet.server'
 import { loadAdminOrders, type OrdersData } from '../../../lib/admin-orders.server'
 import { applyRetroactiveSubscriptionOrders, RetroactiveSubscriptionError } from '../../../lib/retroactive-subscription.server'
+import {
+  applyAvailableSubscriptionCreditsToOrder,
+  SubscriptionCreditAdjustmentError,
+} from '../../../lib/subscription-credit-adjustment.server'
 import { calculateSubscriptionBilling } from '../../../lib/subscription-billing'
 import { cancelAdminOrder, OrderCancellationError } from '../../../lib/order-cancellation.server'
 import { RefundAccountingError } from '../../../lib/order-cancellation'
@@ -55,6 +59,7 @@ type AdminOrder = {
   is_subscription_order: boolean
   delivery_fee_amount: number | null
   subscription_id: string | null
+  subscription_units_applied: number | null
   retroactive_subscription_id: string | null
   subscription_coverage?: { wash: boolean; iron: boolean } | null
   customer: { id: string; name: string | null; qaffy_id: string | null; email: string | null; phone: string | null } | null
@@ -449,6 +454,7 @@ export async function action({ request }: Route.ActionArgs) {
     'preview-offline-payment',
     'record-offline-payment-and-complete',
     'apply-backdated-units',
+    'apply-available-subscription-credits',
   ] as const
   if (
     !orderActions.includes(intent as (typeof orderActions)[number]) ||
@@ -549,6 +555,50 @@ export async function action({ request }: Route.ActionArgs) {
           coveredUnits: invoice.coveredUnits,
           historicalUnits: invoice.historicalUnits,
           currentUnits: invoice.currentUnits,
+        },
+        { headers: auth.headers },
+      )
+    }
+
+    if (intent === 'apply-available-subscription-credits') {
+      const result = await sql.begin((tx) =>
+        applyAvailableSubscriptionCreditsToOrder(tx, {
+          orderId,
+          actor: { type: 'admin', profileId: auth.profile.id },
+        }),
+      )
+      scheduleAdminOrderNotification(
+        sendCustomerNotification({
+          eventKey: `invoice:${result.invoiceId}:subscription-credits:${result.totalAppliedUnits}`,
+          customerId: result.customerId,
+          notificationType: result.paid ? 'payment_confirmed' : 'subscription_units_applied',
+          orderId: result.orderId,
+          subscriptionId: result.subscriptionId,
+          payload: {
+            title: result.paid ? 'Invoice covered by subscription credits' : 'Subscription credits applied',
+            body: result.paid
+              ? `Your available subscription credits covered the amount due for order ${result.publicOrderNumber}.`
+              : `${result.newlyAppliedUnits} subscription credits were applied to order ${result.publicOrderNumber}. ${money(result.amount)} remains due.`,
+            details: [
+              `Order: ${result.publicOrderNumber}`,
+              `New credits applied: ${result.newlyAppliedUnits}`,
+              `Total credits applied to this order: ${result.totalAppliedUnits}`,
+              result.paid ? 'The invoice is paid.' : `Amount still due: ${money(result.amount)}`,
+            ],
+            url: `/orders?order=${encodeURIComponent(result.publicOrderNumber)}`,
+            tag: `order:${result.orderId}:subscription-credits`,
+          },
+        }),
+      )
+      return data(
+        {
+          ok: true,
+          intent,
+          orderId,
+          paid: result.paid,
+          amount: result.amount,
+          newlyAppliedUnits: result.newlyAppliedUnits,
+          totalAppliedUnits: result.totalAppliedUnits,
         },
         { headers: auth.headers },
       )
@@ -990,6 +1040,9 @@ export async function action({ request }: Route.ActionArgs) {
     if (error instanceof OfflinePaymentCalculationError) {
       return data({ ok: false, intent, orderId, message: error.message }, { status: 409, headers: auth.headers })
     }
+    if (error instanceof SubscriptionCreditAdjustmentError) {
+      return data({ ok: false, intent, orderId, message: error.message }, { status: 409, headers: auth.headers })
+    }
     console.error('[admin-orders] Order action failed', error)
     return data(
       {
@@ -1130,6 +1183,8 @@ function OrderDetails({
   const handledWorkflowResponse = useRef<typeof workflowFetcher.data>(null)
   const backdatedFetcher = useFetcher<typeof action>()
   const handledBackdatedResponse = useRef<typeof backdatedFetcher.data>(null)
+  const subscriptionCreditsFetcher = useFetcher<typeof action>()
+  const handledSubscriptionCreditsResponse = useRef<typeof subscriptionCreditsFetcher.data>(null)
   const allowancePreviewFetcher = useFetcher<typeof action>()
   const allowancePreviewSequence = useRef(0)
   const location = useLocation()
@@ -1270,6 +1325,26 @@ function OrderDetails({
     revalidate()
   }, [backdatedFetcher.data, backdatedFetcher.state, revalidate])
 
+  useEffect(() => {
+    const result = subscriptionCreditsFetcher.data
+    if (subscriptionCreditsFetcher.state !== 'idle' || !result || handledSubscriptionCreditsResponse.current === result) return
+    handledSubscriptionCreditsResponse.current = result
+    if (!result.ok) {
+      toast.error('message' in result && typeof result.message === 'string' ? result.message : 'Subscription credits could not be applied.')
+      return
+    }
+    const newlyAppliedUnits =
+      'newlyAppliedUnits' in result && typeof result.newlyAppliedUnits === 'number' ? result.newlyAppliedUnits : 0
+    const paid = 'paid' in result && result.paid === true
+    const amount = 'amount' in result && typeof result.amount === 'number' ? result.amount : 0
+    toast.success(
+      paid
+        ? `${newlyAppliedUnits} subscription credits applied. Invoice paid.`
+        : `${newlyAppliedUnits} subscription credits applied. ${money(amount)} remains due.`,
+    )
+    revalidate()
+  }, [subscriptionCreditsFetcher.data, subscriptionCreditsFetcher.state, revalidate])
+
   const submitWorkflowAction = (intent: 'mark-picked-up' | 'dispatch-order' | 'mark-delivered') => {
     if (intent === 'dispatch-order' && confirmOfflinePayment) {
       setConfirmOfflinePayment(false)
@@ -1393,6 +1468,15 @@ function OrderDetails({
     order.items.length > 0 &&
     order.items.every((item) => item.confirmed_quantity !== null) &&
     !order.retroactive_subscription_id
+  const canApplyAvailableSubscriptionCredits =
+    canRecordOfflinePayment &&
+    order.is_subscription_order &&
+    Boolean(order.subscription_id) &&
+    Number(order.subscription_units_applied ?? 0) === 0 &&
+    !order.retroactive_subscription_id &&
+    order.items.length > 0 &&
+    order.items.every((item) => item.confirmed_quantity !== null)
+  const subscriptionCreditsPending = subscriptionCreditsFetcher.state !== 'idle'
   const paymentLabel =
     order.invoice?.status === 'paid'
       ? order.invoice.payment_method === 'offline'
@@ -1448,6 +1532,28 @@ function OrderDetails({
             <X size={18} aria-hidden="true" />
           </button>
         </header>
+        {canApplyAvailableSubscriptionCredits && (
+          <section className="mt-5 rounded-2xl border border-brand-border bg-brand-soft/60 p-4">
+            <h4 className="font-bold text-slate-900">Apply available subscription credits</h4>
+            <p className="mt-2 text-sm text-slate-600">
+              Uses available credits only—no borrowing. Any remaining balance stays due.
+            </p>
+            <button
+              type="button"
+              onClick={() =>
+                subscriptionCreditsFetcher.submit(
+                  { intent: 'apply-available-subscription-credits', orderId: order.id },
+                  { method: 'post' },
+                )
+              }
+              disabled={subscriptionCreditsPending}
+              className="mt-3 inline-flex items-center gap-2 rounded-lg bg-brand-primary px-4 py-2 text-sm font-semibold text-white hover:bg-brand-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {subscriptionCreditsPending && <LoaderCircle size={15} className="animate-spin" />}
+              {subscriptionCreditsPending ? 'Applying...' : 'Apply credits'}
+            </button>
+          </section>
+        )}
         {backdatedSubscriptionId && canRecordOfflinePayment && (
           <section className="mt-5 rounded-2xl border border-brand-border bg-brand-soft/60 p-4">
             <h4 className="font-bold text-slate-900">Backdated subscription units</h4>

@@ -73,6 +73,7 @@ type AdminOrder = {
   is_subscription_order: boolean
   delivery_fee_amount: number | null
   subscription_id: string | null
+  subscription_units_applied: number | null
   retroactive_subscription_id: string | null
   subscription_coverage?: { wash: boolean; iron: boolean } | null
   customer: { id: string; name: string | null; qaffy_id: string | null; email: string | null; phone: string | null } | null
@@ -678,6 +679,7 @@ export async function loadAdminOrders(request: Request, authOverride?: Awaited<R
       o.is_subscription_order,
       o.delivery_fee_amount,
       o.subscription_id,
+      o.subscription_units_applied,
       o.retroactive_subscription_id,
       case when customer.id is null then null else json_build_object(
         'id', customer.id, 'name', customer.name, 'qaffy_id', customer.qaffy_id, 'email', customer.email, 'phone', customer.phone

@@ -1,6 +1,59 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { calculateSubscriptionBilling } from './subscription-billing.ts'
+import { calculateAvailableSubscriptionCreditBilling } from './subscription-credit-adjustment.ts'
+
+test('applies only currently available credits and leaves an unpaid remainder', () => {
+  const result = calculateAvailableSubscriptionCreditBilling({
+    items: [
+      {
+        id: 'shirt',
+        service: 'wash',
+        quantity: 30,
+        unitsPerItem: 1,
+        regularPrice: 300,
+        regularWashPrice: 300,
+        regularIronPrice: 200,
+        subscriberWashPrice: 200,
+        subscriberIronPrice: 150,
+        subscriberWashIronPrice: 350,
+      },
+    ],
+    coverage: { wash: true, iron: false },
+    currentBalance: 7,
+  })
+
+  assert.equal(result.availableUnits, 7)
+  assert.equal(result.newlyAppliedUnits, 7)
+  assert.equal(result.billing.coveredUnits, 7)
+  assert.equal(result.amount, 4600)
+  assert.equal(result.paid, false)
+})
+
+test('does not borrow when the current subscription balance is exhausted', () => {
+  const result = calculateAvailableSubscriptionCreditBilling({
+    items: [
+      {
+        id: 'shirt',
+        service: 'wash',
+        quantity: 30,
+        unitsPerItem: 1,
+        regularPrice: 300,
+        regularWashPrice: 300,
+        regularIronPrice: 200,
+        subscriberWashPrice: 200,
+        subscriberIronPrice: 150,
+        subscriberWashIronPrice: 350,
+      },
+    ],
+    coverage: { wash: true, iron: false },
+    currentBalance: -5,
+  })
+
+  assert.equal(result.availableUnits, 0)
+  assert.equal(result.newlyAppliedUnits, 0)
+  assert.equal(result.billing.coveredUnits, 0)
+})
 
 test('covers Wash and bills Iron separately for a Wash-only Wash + Iron line', () => {
   const result = calculateSubscriptionBilling(
